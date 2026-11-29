@@ -111,6 +111,12 @@
                     </svg>
                 </button>
 
+                <!-- Live Activity Logs Trigger -->
+                <button onclick="openLiveLogsModal()" class="px-3.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-xs font-semibold text-emerald-300 border border-emerald-500/40 flex items-center space-x-1.5 transition shadow-sm" title="View live real-time bot output and invitation sending logs">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span>📡 Live Logs</span>
+                </button>
+
                 <!-- CSV Template Download -->
                 <a href="/download-sample-csv" class="px-3 py-1.5 rounded-lg bg-gray-800/80 hover:bg-gray-700 text-xs font-medium text-gray-300 border border-gray-700 flex items-center space-x-1.5 transition">
                     <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -414,11 +420,21 @@
                                         </button>
                                     </form>
 
-                                    <!-- Trigger Today's Run Now -->
+                                    <!-- Trigger Run: Silent Background (Headless) -->
                                     <form action="/scheduler/trigger/{{ p.id }}" method="POST" class="inline">
-                                        <button type="submit" {% if p.status != 'idle' %}disabled class="opacity-40 cursor-not-allowed px-2.5 py-1 rounded bg-gray-800 text-gray-400 text-xs"{% else %}class="px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs flex items-center space-x-1.5 transition shadow-sm font-semibold"{% endif %} title="Trigger today's automated run immediately without waiting for schedule">
+                                        <input type="hidden" name="headless" value="true">
+                                        <button type="submit" {% if p.status != 'idle' %}disabled class="opacity-40 cursor-not-allowed px-2 py-1 rounded bg-gray-800 text-gray-400 text-xs"{% else %}class="px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs flex items-center space-x-1 transition shadow-sm font-semibold"{% endif %} title="Run today's automated invitations silently in the background (no window on screen)">
                                             <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/></svg>
-                                            <span>▶️ Run Today Now</span>
+                                            <span>▶️ Run (Silent)</span>
+                                        </button>
+                                    </form>
+
+                                    <!-- Trigger Run: Watch Live on Screen (Headed) -->
+                                    <form action="/scheduler/trigger/{{ p.id }}" method="POST" class="inline">
+                                        <input type="hidden" name="headless" value="false">
+                                        <button type="submit" {% if p.status != 'idle' %}disabled class="opacity-40 cursor-not-allowed px-2 py-1 rounded bg-gray-800 text-gray-400 text-xs"{% else %}class="px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs flex items-center space-x-1 transition shadow-sm font-semibold"{% endif %} title="Open Google Chrome to watch live invitation sending in real-time on your screen">
+                                            <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                            <span>👁️ Watch Live</span>
                                         </button>
                                     </form>
 
@@ -431,7 +447,7 @@
 
                                     <!-- Interactive Login (Opens in New Tab) -->
                                     <form action="/profiles/auth/{{ p.id }}" method="POST" class="inline">
-                                        <button type="submit" {% if p.status != 'idle' %}disabled class="opacity-40 cursor-not-allowed px-2.5 py-1 rounded bg-gray-800 text-gray-400 text-xs"{% else %}class="px-2.5 py-1 rounded bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-xs flex items-center space-x-1.5 transition shadow-sm"{% endif %} title="Opens in new browser tab to check/verify LinkedIn authentication.">
+                                        <button type="submit" {% if p.status == 'running' %}disabled class="opacity-40 cursor-not-allowed px-2.5 py-1 rounded bg-gray-800 text-gray-400 text-xs"{% else %}class="px-2.5 py-1 rounded bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-xs flex items-center space-x-1.5 transition shadow-sm"{% endif %} title="Opens in new browser tab to check/verify LinkedIn authentication.">
                                             <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
                                             </svg>
@@ -889,6 +905,83 @@
                 console.debug('Polling background update error:', err);
             }
         }, 5000);
+        // Live Logs Modal Logic
+        let liveLogInterval = null;
+        function openLiveLogsModal() {
+            document.getElementById('modal-live-logs').classList.remove('hidden');
+            fetchLiveLogs(true);
+            if (!liveLogInterval) {
+                liveLogInterval = setInterval(fetchLiveLogs, 2000);
+            }
+        }
+
+        function closeLiveLogsModal() {
+            document.getElementById('modal-live-logs').classList.add('hidden');
+            if (liveLogInterval) {
+                clearInterval(liveLogInterval);
+                liveLogInterval = null;
+            }
+        }
+
+        async function fetchLiveLogs(forceScroll = false) {
+            try {
+                const res = await fetch('/api/logs?lines=75');
+                if (res.ok) {
+                    const data = await res.json();
+                    const container = document.getElementById('live-logs-container');
+                    const autoScroll = document.getElementById('live-log-autoscroll').checked;
+                    if (data.logs && data.logs.length > 0) {
+                        container.innerHTML = data.logs.map(line => {
+                            let color = 'text-gray-300';
+                            if (line.includes('[WARNING]')) color = 'text-amber-300';
+                            else if (line.includes('[ERROR]')) color = 'text-rose-400 font-semibold';
+                            else if (line.includes('⚡') || line.includes('Completed') || line.includes('Successfully')) color = 'text-emerald-300 font-semibold';
+                            else if (line.includes('⏰') || line.includes('Launching')) color = 'text-indigo-300';
+                            return `<div class="${color} leading-relaxed">${escapeHtml(line)}</div>`;
+                        }).join('');
+                        if (autoScroll || forceScroll) {
+                            container.scrollTop = container.scrollHeight;
+                        }
+                    }
+                }
+            } catch (err) {
+                console.debug('Error fetching live logs:', err);
+            }
+        }
+
+        function escapeHtml(text) {
+            return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
     </script>
+
+    <!-- Modal: Live Activity Logs Terminal -->
+    <div id="modal-live-logs" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="glass-card bg-gray-950 border border-gray-800 rounded-2xl w-full max-w-4xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-gray-800 bg-gray-900/50">
+                <div class="flex items-center space-x-2.5">
+                    <div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+                    <h3 class="text-sm font-bold text-white tracking-wide">Live Bot Activity & Real-Time Console</h3>
+                    <span class="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-mono">LIVE STREAM</span>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <label class="flex items-center space-x-1.5 text-xs text-gray-400 cursor-pointer">
+                        <input type="checkbox" id="live-log-autoscroll" checked class="rounded bg-gray-900 border-gray-700 text-indigo-600 focus:ring-0">
+                        <span>Auto-scroll</span>
+                    </label>
+                    <button onclick="fetchLiveLogs(true)" class="p-1 rounded text-gray-400 hover:text-white transition" title="Refresh Now">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    </button>
+                    <button onclick="closeLiveLogsModal()" class="text-gray-400 hover:text-white text-sm font-bold p-1">✕</button>
+                </div>
+            </div>
+            <div id="live-logs-container" class="flex-1 p-4 overflow-y-auto font-mono text-xs text-gray-300 bg-black/90 space-y-1 custom-scrollbar min-h-[350px] max-h-[60vh]">
+                <div class="text-gray-500">Connecting to live log stream...</div>
+            </div>
+            <div class="px-5 py-3 border-t border-gray-800 bg-gray-900/30 flex items-center justify-between text-xs text-gray-400">
+                <span>Updates every 2 seconds while open. Shows real-time candidate scans, invitations, and acceptances.</span>
+                <button onclick="closeLiveLogsModal()" class="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-medium transition">Close</button>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

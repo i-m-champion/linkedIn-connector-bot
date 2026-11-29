@@ -379,6 +379,12 @@ class TestFastAPIRoutes(unittest.TestCase):
         self.assertEqual(p_after["status"], "idle")
         asyncio.run(db.delete_profile(test_id))
 
+    def test_api_logs_endpoint(self):
+        resp = self.client.get("/api/logs?lines=10")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("logs", data)
+        self.assertIsInstance(data["logs"], list)
 
 
 if __name__ == "__main__":

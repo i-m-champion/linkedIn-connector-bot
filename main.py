@@ -202,6 +202,7 @@ async def reset_profile_route(
 
     await engine.close_session(target_profile_id)
     engine.kill_stale_profile_locks(target_profile_id)
+    scheduler.UNAUTHENTICATED_COOLDOWNS.pop(target_profile_id, None)
     await db.update_profile_status(target_profile_id, "idle")
 
     logger.info(f"Unlocked profile '{target_profile_id}' back to idle.")
@@ -224,6 +225,7 @@ async def api_reset_profile_route(target_profile_id: str):
 
     await engine.close_session(target_profile_id)
     engine.kill_stale_profile_locks(target_profile_id)
+    scheduler.UNAUTHENTICATED_COOLDOWNS.pop(target_profile_id, None)
     await db.update_profile_status(target_profile_id, "idle")
 
     return {"success": True, "message": f"Profile '{target_profile_id}' unlocked and reset to idle."}
@@ -248,13 +250,16 @@ async def trigger_auth_session(
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found")
 
-    if profile["status"] != "idle":
+    if profile["status"] == "running":
         if "application/json" in request.headers.get("accept", ""):
             return JSONResponse({"success": False, "message": f"Profile is currently {profile['status']}"}, status_code=400)
         return RedirectResponse(
-            url=f"/?error=Profile+{target_profile_id}+is+currently+{profile['status']}", 
+            url=f"/?error=Profile+{target_profile_id}+is+currently+busy+sending+connections", 
             status_code=303
         )
+
+    # Cancel any background headless check so the visible window can open cleanly
+    await engine.close_session(target_profile_id)
 
     background_tasks.add_task(
         engine.open_interactive_session,
@@ -278,10 +283,11 @@ async def trigger_auth_session(
 @app.post("/profiles/discover/{target_profile_id}")
 async def trigger_auto_send_session(
     target_profile_id: str,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    headless: bool = Form(True)
 ):
     """
-    Triggers the connection session directly through My Network section silently in the background (headless).
+    Triggers the connection session directly through My Network section (silent background or visible on screen).
     """
     profile = await db.get_profile(target_profile_id)
     if not profile:
@@ -299,11 +305,12 @@ async def trigger_auto_send_session(
         start_url="https://www.linkedin.com/mynetwork/grow/",
         timeout_seconds=360,
         auto_connect=True,
-        headless=True
+        headless=headless
     )
 
+    mode_msg = "silently+in+background+(headless)" if headless else "live+on+screen+(headed)"
     return RedirectResponse(
-        url=f"/?success=Sending+connection+invitations+silently+in+background+(headless)+for+{target_profile_id}...", 
+        url=f"/?success=Sending+connection+invitations+{mode_msg}+for+{target_profile_id}...", 
         status_code=303
     )
 
@@ -384,9 +391,10 @@ async def update_scheduler_settings(
 @app.post("/scheduler/trigger/{target_profile_id}")
 async def trigger_immediate_daily_run(
     target_profile_id: str,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    headless: bool = Form(True)
 ):
-    """Triggers today's automated daily run immediately right now."""
+    """Triggers today's automated daily run immediately (headless or headed)."""
     profile = await db.get_profile(target_profile_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found")
@@ -400,13 +408,29 @@ async def trigger_immediate_daily_run(
     background_tasks.add_task(
         scheduler.run_profile_daily_automation,
         profile_id=target_profile_id,
-        force=True
+        force=True,
+        headless=headless
     )
 
+    mode_msg = "in+silent+background+(headless)" if headless else "live+on+screen+(headed)"
     return RedirectResponse(
-        url=f"/?success=Immediate+daily+auto-pilot+run+triggered+for+{target_profile_id}...",
+        url=f"/?success=Immediate+daily+run+triggered+for+{target_profile_id}+{mode_msg}...",
         status_code=303
     )
+
+
+@app.get("/api/logs")
+async def api_get_logs(lines: int = 60):
+    """Returns the latest bot execution logs for real-time live monitoring in the dashboard."""
+    log_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.log")
+    if not os.path.exists(log_path):
+        return {"logs": ["No logs recorded yet."]}
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+            all_lines = f.readlines()
+            return {"logs": [l.rstrip() for l in all_lines[-lines:] if l.strip()]}
+    except Exception as e:
+        return {"logs": [f"Error reading logs: {e}"]}
 
 
 
